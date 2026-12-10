@@ -34,11 +34,5 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "wrangler": "^4.172.1"
-  },
-  "pnpm": {
-    "overrides": {
-      "@types/react": "19.3.3",
-      "@types/react-dom": "19.3.0"
-    }
   }
 }
