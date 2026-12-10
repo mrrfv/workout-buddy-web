@@ -1,22 +1,23 @@
-# Source: https://github.com/vercel/next.js/commit/7643fc948398c38fe0792836fb4c014a45f6fb07
+# Source: https://github.com/vercel/next.js/commit/62e0b0a85fbff56dd63fc4fe9b02af1e7b9414f4
 # Thanks Gemini...
 
 # ============================================
 # Stage 1: Dependencies Installation Stage
 # ============================================
 
-# IMPORTANT: Node.js Version Maintenance
-# This Dockerfile uses Node.js 24.13.0-slim, which was the latest LTS version at the time of writing.
-# To ensure security and compatibility, regularly update the NODE_VERSION ARG to the latest LTS version.
+# IMPORTANT: Node.js and Nginxinc Image Version Maintenance
+# To ensure security and compatibility, regularly validate and update the NODE_VERSION ARG and NGINXINC_IMAGE_TAG to the latest LTS versions.
+
 ARG NODE_VERSION=lts-slim
+ARG NGINXINC_IMAGE_TAG=alpine
 
 FROM node:${NODE_VERSION} AS dependencies
 
-# Set working directory
+# Set the working directory
 WORKDIR /app
 
 # Copy package-related files first to leverage Docker's caching mechanism
-COPY package.json yarn.lock* package-lock.json* pnpm-lock.yaml* .npmrc* ./
+COPY package.json yarn.lock* package-lock.json* pnpm-lock.yaml* pnpm-workspace.yaml* .npmrc* ./
 
 # Install project dependencies with frozen lockfile for reproducible builds
 RUN --mount=type=cache,target=/root/.npm \
@@ -27,18 +28,18 @@ RUN --mount=type=cache,target=/root/.npm \
   elif [ -f yarn.lock ]; then \
     corepack enable yarn && yarn install --frozen-lockfile --production=false; \
   elif [ -f pnpm-lock.yaml ]; then \
-    corepack enable pnpm && pnpm install --frozen-lockfile --ignore-scripts; \
+    corepack enable pnpm && pnpm install --frozen-lockfile; \
   else \
     echo "No lockfile found." && exit 1; \
   fi
 
 # ============================================
-# Stage 2: Build Next.js application in standalone mode
+# Stage 2: Build Next.js Application
 # ============================================
 
 FROM node:${NODE_VERSION} AS builder
 
-# Set working directory
+# Set the working directory
 WORKDIR /app
 
 # Copy project dependencies from dependencies stage
@@ -52,15 +53,11 @@ ENV NODE_ENV=production
 # Next.js collects completely anonymous telemetry data about general usage.
 # Learn more here: https://nextjs.org/telemetry
 # Uncomment the following line in case you want to disable telemetry during the build.
-# ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_TELEMETRY_DISABLED=1
 
 # Build Next.js application
-# If you want to speed up Docker rebuilds, you can cache the build artifacts
-# by adding: --mount=type=cache,target=/app/.next/cache
-# This caches the .next/cache directory across builds, but it also prevents
-# .next/cache/fetch-cache from being included in the final image, meaning
-# cached fetch responses from the build won't be available at runtime.
-RUN if [ -f package-lock.json ]; then \
+RUN --mount=type=cache,target=/app/.next/cache \
+  if [ -f package-lock.json ]; then \
     npm run build; \
   elif [ -f yarn.lock ]; then \
     corepack enable yarn && yarn build; \
@@ -70,46 +67,32 @@ RUN if [ -f package-lock.json ]; then \
     echo "No lockfile found." && exit 1; \
   fi
 
-# ============================================
-# Stage 3: Run Next.js application
-# ============================================
+# =========================================
+# Stage 3: Serve Static Files with Nginx
+# =========================================
 
-FROM node:${NODE_VERSION} AS runner
+FROM nginxinc/nginx-unprivileged:${NGINXINC_IMAGE_TAG} AS runner
 
-# Set working directory
+# Set the working directory
 WORKDIR /app
-
-# Set production environment variables
-ENV NODE_ENV=production
-ENV PORT=3000
-ENV HOSTNAME="0.0.0.0"
 
 # Next.js collects completely anonymous telemetry data about general usage.
 # Learn more here: https://nextjs.org/telemetry
 # Uncomment the following line in case you want to disable telemetry during the run time.
 # ENV NEXT_TELEMETRY_DISABLED=1
 
-# Copy production assets
-COPY --from=builder --chown=node:node /app/public ./public
+# Copy custom Nginx config
+COPY nginx.conf /etc/nginx/nginx.conf
 
-# Set the correct permission for prerender cache
-RUN mkdir .next
-RUN chown node:node .next
+# Copy the static build output from the build stage to Nginx's default HTML serving directory
+COPY --from=builder /app/out /usr/share/nginx/html
 
-# Automatically leverage output traces to reduce image size
-# https://nextjs.org/docs/advanced-features/output-file-tracing
-COPY --from=builder --chown=node:node /app/.next/standalone ./
-COPY --from=builder --chown=node:node /app/.next/static ./.next/static
+# Non-root user for security best practices
+USER nginx
 
-# If you want to persist the fetch cache generated during the build so that
-# cached responses are available immediately on startup, uncomment this line:
-# COPY --from=builder --chown=node:node /app/.next/cache ./.next/cache
+# Expose port 8080 to allow HTTP traffic
+EXPOSE 8080
 
-# Switch to non-root user for security best practices
-USER node
-
-# Expose port 3000 to allow HTTP traffic
-EXPOSE 3000
-
-# Start Next.js standalone server
-CMD ["node", "server.js"]
+# Start Nginx directly with custom config
+ENTRYPOINT ["nginx", "-c", "/etc/nginx/nginx.conf"]
+CMD ["-g", "daemon off;"]
