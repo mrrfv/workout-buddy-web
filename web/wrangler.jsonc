@@ -1,19 +1,16 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "main": ".open-next/worker.js",
   "name": "workout-buddy-web",
   "compatibility_date": "2025-12-27",
   "compatibility_flags": [
     "nodejs_compat"
   ],
-  "assets": {
-    "directory": ".open-next/assets",
-    "binding": "ASSETS"
-  },
+  "pages_build_output_dir": "./out",
   "routes": [
     {
       "pattern": "workout-buddy.1998.ovh",
       "custom_domain": true
     }
-  ]
+  ],
+  "previews": {}
 }

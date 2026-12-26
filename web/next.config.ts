@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  output: "standalone",
+  output: "export",
+  // Needed for SSG export
+  images: { unoptimized: true },
   reactCompiler: true,
 };
 
